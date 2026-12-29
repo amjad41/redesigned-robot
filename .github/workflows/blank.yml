@@ -1,5 +1,5 @@
 
-name: Build Android APK
+name: Build Hissati Android APK
 
 on:
   workflow_dispatch:
@@ -19,30 +19,46 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y unar
 
-      - name: Extract Android project
+      - name: Extract project
         run: |
           mkdir extracted
           ARCHIVE=$(find . -maxdepth 2 -iname "hissati-android.rar" -print -quit)
-          if [ -z "$ARCHIVE" ]; then
-            echo "RAR file not found"
-            exit 1
-          fi
           unar -o extracted "$ARCHIVE"
 
-      - name: Locate Android project
-        run: |
-          GRADLEW=$(find extracted -type f -name gradlew -print -quit)
-          if [ -z "$GRADLEW" ]; then
-            echo "gradlew not found"
-            find extracted -maxdepth 4 -type f
-            exit 1
-          fi
-          PROJECT_DIR=$(dirname "$GRADLEW")
-          echo "PROJECT_DIR=$PROJECT_DIR" >> $GITHUB_ENV
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
 
-      - name: Build Debug APK
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Prepare project
         run: |
-          cd "$PROJECT_DIR"
+          PROJECT=$(find extracted -type f -name package.json -print -quit | xargs dirname)
+          echo "PROJECT=$PROJECT" >> $GITHUB_ENV
+          cd "$PROJECT"
+          npm install
+          if [ -f www/index.html.html ] && [ ! -f www/index.html ]; then
+            cp www/index.html.html www/index.html
+          fi
+
+      - name: Create Android platform
+        run: |
+          cd "$PROJECT"
+          npx cap add android
+
+      - name: Sync Android
+        run: |
+          cd "$PROJECT"
+          npx cap sync android
+
+      - name: Build APK
+        run: |
+          cd "$PROJECT/android"
           chmod +x gradlew
           ./gradlew assembleDebug
 
@@ -50,5 +66,5 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Hissati-Android-APK
-          path: extracted/**/build/outputs/apk/debug/*.apk
+          path: ${{ env.PROJECT }}/android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
